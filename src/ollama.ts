@@ -100,12 +100,33 @@ export async function testOllamaConnection(
     throw new Error(unreachableMessage(settings, err));
   }
   if (!response.ok) {
-    throw new Error(`Ollama responded ${response.status} ${response.statusText}.`);
+    throw new Error(httpErrorMessage(settings, response));
   }
   const data = (await response.json()) as {
     models?: Array<{ name: string }>;
   };
   return (data.models ?? []).map((m) => m.name);
+}
+
+// Ollama answers 403 when the request Origin is not in its
+// OLLAMA_ORIGINS allowlist. The bundled /ollama proxy strips Origin, so
+// a 403 through the proxy means the proxy in front of the app is not
+// doing that; a 403 on a direct URL means OLLAMA_ORIGINS needs the app
+// origin added (or just use the /ollama default).
+export function httpErrorMessage(
+  settings: OllamaSettings,
+  response: Pick<Response, 'status' | 'statusText'>,
+): string {
+  const base = `Ollama responded ${response.status} ${response.statusText}.`;
+  if (response.status !== 403) return base;
+  const hint = settings.baseUrl.startsWith('/')
+    ? 'That usually means Ollama rejected the request Origin. The ' +
+      'bundled proxy strips Origin, so check the proxy config in front ' +
+      'of the app (see README.md), or add this origin to OLLAMA_ORIGINS.'
+    : 'That usually means Ollama rejected this origin. Add it to ' +
+      'OLLAMA_ORIGINS on Ollama, or use the same-origin /ollama proxy ' +
+      'path (the default) instead. See README.md.';
+  return `${base} ${hint}`;
 }
 
 function unreachableMessage(settings: OllamaSettings, err: unknown): string {
@@ -195,7 +216,7 @@ export async function generateAlgorithmCode(
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(
-      `Ollama responded ${response.status} ${response.statusText}. ${body.slice(0, 300)}`,
+      `${httpErrorMessage(settings, response)} ${body.slice(0, 300)}`.trim(),
     );
   }
   const data = (await response.json()) as {

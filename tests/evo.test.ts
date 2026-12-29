@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BENCHMARKS, getBenchmark } from '../src/benchmarks';
 import { createOptimizer } from '../src/algorithms';
 import { EXAMPLE_CUSTOM_CODE, validatePopulation } from '../src/custom';
 import {
   defaultOllamaBaseUrl,
   extractCode,
+  httpErrorMessage,
   LEGACY_DEFAULT_OLLAMA_BASE_URL,
   resolveOllamaSettings,
+  testOllamaConnection,
 } from '../src/ollama';
 import { mulberry32 } from '../src/rng';
 import { DEFAULT_CONFIG, type AlgorithmId, type ExperimentConfig } from '../src/types';
@@ -226,5 +228,55 @@ describe('Ollama settings defaults and migration', () => {
     );
     expect(resaved.migrated).toBe(false);
     expect(resaved.settings.baseUrl).toBe(LEGACY_DEFAULT_OLLAMA_BASE_URL);
+  });
+});
+
+describe('Ollama HTTP error path', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('explains a 403 through the proxy as an Origin rejection', () => {
+    const message = httpErrorMessage(
+      { baseUrl: '/ollama', model: 'muse-glimmer-1.5:30b' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    expect(message).toContain('403 Forbidden');
+    expect(message).toContain('Origin');
+    expect(message).toContain('OLLAMA_ORIGINS');
+  });
+
+  it('explains a 403 on a direct URL and points at the proxy default', () => {
+    const message = httpErrorMessage(
+      { baseUrl: 'http://192.168.0.200:11434', model: 'muse-glimmer-1.5:30b' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    expect(message).toContain('/ollama');
+  });
+
+  it('surfaces the 403 explanation from testOllamaConnection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 403, statusText: 'Forbidden' })),
+    );
+    await expect(
+      testOllamaConnection({ baseUrl: '/ollama', model: 'muse-glimmer-1.5:30b' }),
+    ).rejects.toThrow(/403 Forbidden.*Origin/s);
+  });
+
+  it('lists models on a 200 from /api/tags', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ models: [{ name: 'muse-glimmer-1.5:30b' }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
+    await expect(
+      testOllamaConnection({ baseUrl: '/ollama', model: 'muse-glimmer-1.5:30b' }),
+    ).resolves.toEqual(['muse-glimmer-1.5:30b']);
   });
 });

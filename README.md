@@ -118,8 +118,14 @@ The default base URL is `/ollama`, a same-origin path that the bundled
 nginx config (production) and Vite (dev and preview) proxy to Ollama at
 `http://192.168.0.200:11434`. Because the browser only ever talks to the
 app origin, CORS never enters the picture and no Ollama configuration is
-needed. Note that anyone who can reach the app can then reach Ollama
-through the proxy, so keep the app on a trusted network.
+needed. One detail matters: Ollama checks the request `Origin` header
+against its `OLLAMA_ORIGINS` allowlist and answers `403 Forbidden` for
+origins it does not know, and browsers always send `Origin` on these
+requests. The bundled proxies therefore strip `Origin` (and `Referer`)
+before forwarding, so Ollama sees a plain local request. If you put your
+own proxy in front of the app, it needs to do the same, or the app will
+report a 403. Note that anyone who can reach the app can then reach
+Ollama through the proxy, so keep the app on a trusted network.
 
 If you instead point the base URL directly at Ollama on another origin
 (for example `http://192.168.0.200:11434`), browsers enforce CORS and
