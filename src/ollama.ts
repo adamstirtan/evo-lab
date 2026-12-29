@@ -127,12 +127,17 @@ export async function generateAlgorithmCode(
       body: JSON.stringify({
         model: settings.model,
         stream: false,
+        // Glimmer is a thinking model; without this it can spend minutes
+        // thinking and return empty content. Generous token budget because
+        // some thinking trace still eats into it.
+        think: false,
+        options: { num_predict: 4096 },
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: user },
         ],
       }),
-      signal: AbortSignal.timeout(180000),
+      signal: AbortSignal.timeout(600000),
     });
   } catch (err) {
     throw new Error(unreachableMessage(settings, err));
