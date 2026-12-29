@@ -67,7 +67,7 @@ This is EoH in miniature, running on your own hardware: thought plus code, evalu
 
 ## Slide 6: Your first 20 minutes
 
-1. Open the app (URL in the morning report).
+1. Open the app (URL in the morning report). AI authoring needs no setup: the Ollama base URL defaults to the same-origin `/ollama` proxy.
 2. PSO on Rastrigin, 2D, population 40. Watch diversity collapse. Then DE, same seed, same budget. Compare convergence curves.
 3. Rosenbrock, 10D: PSO versus sep-CMA-ES. Feel the conditioning problem.
 4. AI Author panel: load the built-in self-adaptive PSO example, run it on Rastrigin, export the history.

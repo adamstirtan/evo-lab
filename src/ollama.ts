@@ -1,38 +1,87 @@
 // Ollama client for AI-assisted algorithm authoring.
-// Base URL is configurable: a direct LAN address such as
-// http://192.168.0.200:11434, or a same-origin proxy path such as /ollama
-// when the deployment provides one (the bundled nginx config does).
+// Base URL is configurable. When the app is served over http(s), the
+// default is the same-origin /ollama proxy path provided by the bundled
+// nginx config (and by the Vite dev/preview proxy). That avoids browser
+// CORS entirely: a direct cross-origin call to Ollama on another port is
+// blocked unless Ollama is started with OLLAMA_ORIGINS allowing the app
+// origin. A direct address such as http://192.168.0.200:11434 can still
+// be entered in settings if that is really what you want.
 
 export interface OllamaSettings {
   baseUrl: string;
   model: string;
 }
 
+// The pre-fix default. Browsers that saved settings before the proxy
+// became the default may still hold this exact value in localStorage,
+// where CORS blocks it. It is migrated once, on first load after the fix.
+export const LEGACY_DEFAULT_OLLAMA_BASE_URL = 'http://192.168.0.200:11434';
+
+export function defaultOllamaBaseUrl(
+  protocol: string =
+    typeof location !== 'undefined' ? location.protocol : '',
+): string {
+  return protocol === 'http:' || protocol === 'https:'
+    ? '/ollama'
+    : LEGACY_DEFAULT_OLLAMA_BASE_URL;
+}
+
 export const DEFAULT_OLLAMA: OllamaSettings = {
-  baseUrl: 'http://192.168.0.200:11434',
+  baseUrl: '/ollama',
   model: 'muse-glimmer-1.5:30b',
 };
 
 const STORAGE_KEY = 'evo-lab.ollama';
+// Version 2 marks settings saved after the /ollama default landed, so an
+// explicitly re-entered legacy URL is respected instead of re-migrated.
+const STORAGE_VERSION = 2;
+
+interface StoredOllamaSettings extends Partial<OllamaSettings> {
+  version?: number;
+}
+
+export function resolveOllamaSettings(
+  stored: StoredOllamaSettings | null | undefined,
+  protocol?: string,
+): { settings: OllamaSettings; migrated: boolean } {
+  const fallbackBaseUrl = defaultOllamaBaseUrl(protocol);
+  const storedBaseUrl = stored?.baseUrl?.trim().replace(/\/+$/, '');
+  const isLegacyDefault = storedBaseUrl === LEGACY_DEFAULT_OLLAMA_BASE_URL;
+  const migrated =
+    isLegacyDefault &&
+    (stored?.version ?? 1) < STORAGE_VERSION &&
+    fallbackBaseUrl === '/ollama';
+  return {
+    settings: {
+      baseUrl: migrated
+        ? '/ollama'
+        : storedBaseUrl || fallbackBaseUrl,
+      model: stored?.model?.trim() || DEFAULT_OLLAMA.model,
+    },
+    migrated,
+  };
+}
 
 export function loadOllamaSettings(): OllamaSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<OllamaSettings>;
-      return {
-        baseUrl: parsed.baseUrl || DEFAULT_OLLAMA.baseUrl,
-        model: parsed.model || DEFAULT_OLLAMA.model,
-      };
+      const parsed = JSON.parse(raw) as StoredOllamaSettings;
+      const { settings, migrated } = resolveOllamaSettings(parsed);
+      if (migrated) saveOllamaSettings(settings);
+      return settings;
     }
   } catch {
     // Corrupt storage falls back to defaults.
   }
-  return { ...DEFAULT_OLLAMA };
+  return { baseUrl: defaultOllamaBaseUrl(), model: DEFAULT_OLLAMA.model };
 }
 
 export function saveOllamaSettings(settings: OllamaSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ ...settings, version: STORAGE_VERSION }),
+  );
 }
 
 function endpoint(settings: OllamaSettings, path: string): string {
@@ -61,13 +110,14 @@ export async function testOllamaConnection(
 
 function unreachableMessage(settings: OllamaSettings, err: unknown): string {
   const detail = err instanceof Error ? err.message : String(err);
-  return (
-    `Could not reach Ollama at ${settings.baseUrl} (${detail}). ` +
-    'Check that Ollama is running and reachable from this browser. ' +
-    'If the app is served from a different origin than Ollama, Ollama also ' +
-    'needs OLLAMA_ORIGINS set to allow this origin, or use the same-origin ' +
-    '/ollama proxy path as the base URL. See README.md.'
-  );
+  const hint = settings.baseUrl.startsWith('/')
+    ? 'Check that Ollama is running and that the server proxy for ' +
+      `${settings.baseUrl} points at it. See README.md.`
+    : 'Check that Ollama is running and reachable from this browser. ' +
+      'A direct cross-origin URL also needs OLLAMA_ORIGINS set on Ollama ' +
+      'to allow this origin; the same-origin /ollama proxy path (the ' +
+      'default) avoids that. See README.md.';
+  return `Could not reach Ollama at ${settings.baseUrl} (${detail}). ${hint}`;
 }
 
 export function buildAuthoringPrompt(

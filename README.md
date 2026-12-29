@@ -40,8 +40,11 @@ docker compose up --build
 
 The image is a multi-stage build: Node compiles the static site, nginx
 serves it on port 8080. The bundled `nginx.conf` also provides a same-origin
-`/ollama/` proxy to `http://192.168.0.200:11434` (edit the upstream in
-`nginx.conf` if your Ollama lives elsewhere, or delete that block).
+`/ollama/` proxy to `http://192.168.0.200:11434`, and the app defaults to
+that proxy path, so AI authoring works out of the box with no CORS setup
+(edit the upstream in `nginx.conf` if your Ollama lives elsewhere, or
+delete that block). The Vite dev and preview servers proxy `/ollama` the
+same way; edit the target in `vite.config.ts` if needed.
 
 ## Features
 
@@ -96,8 +99,12 @@ is always what you last approved.
 Settings (base URL and model) live in the Ollama Settings panel and persist
 in `localStorage`:
 
-- Default base URL: `http://192.168.0.200:11434`
+- Default base URL: `/ollama` (same-origin proxy to Ollama, see below)
 - Default model: `muse-glimmer-1.5:30b`
+
+Settings saved by an earlier build that still hold the old direct default
+`http://192.168.0.200:11434` are migrated to `/ollama` automatically on
+first load. Any other saved base URL is left alone.
 
 There is a Test connection button that lists installed models and warns if
 the configured model is missing. If Ollama is unreachable, the app says so
@@ -105,22 +112,25 @@ plainly and points at the likely causes. A built-in example (self-adaptive
 PSO with stagnation restarts) is available via "Load example", so the whole
 sandbox flow is demoable offline.
 
-#### CORS and the proxy option
+#### CORS and the proxy (the default)
 
-Browsers enforce CORS. If Evo Lab is served from a different origin than
-Ollama, Ollama must allow that origin. Start Ollama with `OLLAMA_ORIGINS`
-set, for example:
+The default base URL is `/ollama`, a same-origin path that the bundled
+nginx config (production) and Vite (dev and preview) proxy to Ollama at
+`http://192.168.0.200:11434`. Because the browser only ever talks to the
+app origin, CORS never enters the picture and no Ollama configuration is
+needed. Note that anyone who can reach the app can then reach Ollama
+through the proxy, so keep the app on a trusted network.
+
+If you instead point the base URL directly at Ollama on another origin
+(for example `http://192.168.0.200:11434`), browsers enforce CORS and
+Ollama must allow the app origin. Start Ollama with `OLLAMA_ORIGINS` set,
+for example:
 
 ```sh
-OLLAMA_ORIGINS="http://localhost:8080,http://192.168.0.200:8080" ollama serve
+OLLAMA_ORIGINS="http://localhost:8080,http://192.168.0.200:8800" ollama serve
 ```
 
-Use `OLLAMA_ORIGINS="*"` only on a trusted network. The cleaner option for
-self-hosting is the same-origin proxy: the bundled nginx config forwards
-`/ollama/` to Ollama, so set the base URL in the app to `/ollama` and CORS
-never enters the picture. Note that anyone who can reach the app can then
-reach Ollama through the proxy, so keep the app on a trusted network either
-way.
+Use `OLLAMA_ORIGINS="*"` only on a trusted network.
 
 ### Save, load, export, import
 

@@ -178,7 +178,7 @@ app.innerHTML = `
         <button id="btn-ollama-save" class="small">Save settings</button>
         <button id="btn-ollama-test" class="small">Test connection</button>
       </div>
-      <p class="note">Defaults point at the Rack Ollama. If this page is served from another origin, Ollama needs <code class="inline">OLLAMA_ORIGINS</code> to allow it, or set the base URL to <code class="inline">/ollama</code> when the server provides that proxy. Details in README.md.</p>
+      <p class="note">Default base URL is <code class="inline">/ollama</code>, the same-origin proxy to the Rack Ollama, so no CORS setup is needed. Only change it if your Ollama lives elsewhere; a direct cross-origin URL needs <code class="inline">OLLAMA_ORIGINS</code> set on Ollama. Details in README.md.</p>
     </section>
   </aside>
 </main>`;

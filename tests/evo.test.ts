@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { BENCHMARKS, getBenchmark } from '../src/benchmarks';
 import { createOptimizer } from '../src/algorithms';
 import { EXAMPLE_CUSTOM_CODE, validatePopulation } from '../src/custom';
-import { extractCode } from '../src/ollama';
+import {
+  defaultOllamaBaseUrl,
+  extractCode,
+  LEGACY_DEFAULT_OLLAMA_BASE_URL,
+  resolveOllamaSettings,
+} from '../src/ollama';
 import { mulberry32 } from '../src/rng';
 import { DEFAULT_CONFIG, type AlgorithmId, type ExperimentConfig } from '../src/types';
 
@@ -179,5 +184,47 @@ describe('custom algorithm contract', () => {
     expect(extractCode(fenced)).toContain('function step');
     expect(extractCode('function step(p) { return p; }')).toContain('function step');
     expect(() => extractCode('I cannot do that.')).toThrow();
+  });
+});
+
+describe('Ollama settings defaults and migration', () => {
+  it('defaults to the same-origin proxy when served over http(s)', () => {
+    expect(defaultOllamaBaseUrl('http:')).toBe('/ollama');
+    expect(defaultOllamaBaseUrl('https:')).toBe('/ollama');
+    expect(resolveOllamaSettings(null, 'http:').settings.baseUrl).toBe('/ollama');
+  });
+
+  it('migrates the stale pre-fix direct default to /ollama once', () => {
+    const stale = resolveOllamaSettings(
+      { baseUrl: LEGACY_DEFAULT_OLLAMA_BASE_URL, model: 'muse-glimmer-1.5:30b' },
+      'http:',
+    );
+    expect(stale.migrated).toBe(true);
+    expect(stale.settings.baseUrl).toBe('/ollama');
+
+    const staleSlash = resolveOllamaSettings(
+      { baseUrl: `${LEGACY_DEFAULT_OLLAMA_BASE_URL}/` },
+      'http:',
+    );
+    expect(staleSlash.settings.baseUrl).toBe('/ollama');
+  });
+
+  it('respects custom and explicitly re-saved base URLs', () => {
+    const custom = resolveOllamaSettings(
+      { baseUrl: 'http://localhost:11434', model: 'other:7b' },
+      'http:',
+    );
+    expect(custom.migrated).toBe(false);
+    expect(custom.settings).toEqual({
+      baseUrl: 'http://localhost:11434',
+      model: 'other:7b',
+    });
+
+    const resaved = resolveOllamaSettings(
+      { baseUrl: LEGACY_DEFAULT_OLLAMA_BASE_URL, version: 2 },
+      'http:',
+    );
+    expect(resaved.migrated).toBe(false);
+    expect(resaved.settings.baseUrl).toBe(LEGACY_DEFAULT_OLLAMA_BASE_URL);
   });
 });
