@@ -35,17 +35,18 @@ bright landscape regions.
 
 ## Type
 
-System font stack (SF Pro / Segoe UI / Inter fallbacks); monospace stack for
-code and inline code. Five sizes only, no fractional values:
+System font stack (SF Pro / Segoe UI / Inter fallbacks); monospace for code,
+coordinate lists, and canvas labels. Five sizes, expressed in rem so they
+follow the browser's text size:
 
 - 20px wordmark, weight 700, tight tracking. "Lab" in amber.
 - 15px stat values and the Run button.
-- 13px base: labels, inputs, buttons.
-- 12px hints, notes, chips, status.
-- 11px uppercase section labels, letter-spaced, in `--faint`.
+- 13px base: labels, inputs, buttons, prose, and coordinate lists.
+- 12px section headings, hints, chips, status, and the code editor.
+- 11px stat captions and canvas labels.
 
-All numbers use tabular figures. Prose notes cap at about 42 characters per
-line so the narrow panels stay readable.
+Section headings are bold and letter-spaced; stat captions stay quieter.
+Numbers use tabular figures. Prose notes cap at 50ch, with 1.55 line height.
 
 ## Layout
 
@@ -54,22 +55,31 @@ line so the narrow panels stay readable.
   independently; the stage never does.
 - Sections inside a panel are separated by a hairline rule, not boxed into
   cards. Stats are a ruled two-column table, not five equal cards.
+- AI Author and Ollama Settings start collapsed so the readout stays in
+  focus. Selecting or restoring a custom algorithm opens AI Author.
 - Spacing on a 4px rhythm (`--space-1` to `--space-6`). Panel padding 20px,
   section padding 20px vertical.
 - Two radii only: 8px controls, 10px surfaces. Pills are reserved for
   nothing; readouts over the canvas use the control radius.
-- Transport: Run owns a full-width 44px row. Pause, Step, Reset share one
-  quiet row beneath it. There is exactly one amber button in the app.
+- Transport: Run owns a full-width row, at least 44px high. Pause, Step,
+  and Reset share a quiet row when their labels fit, and wrap at larger
+  text sizes. There is exactly one amber button in the app.
 - Minimum targets: 38px buttons (34px for small), 36px inputs, 32px slider.
 - Focus is always visible: 2px teal outline, offset on buttons, inset ring
   on fields.
 
 ## Responsive
 
-- At 1280px and below: panels narrow to 264px / 312px, tagline hides.
-- At 1024px and below: single column, landscape first (58dvh), then
-  controls, then readout and authoring. Page scrolls; panels do not.
-- At 560px and below: status and legend hide rather than crowd the stage.
+- At 1280px and below: panels narrow to 264px / 312px.
+- At 1024px and below: the landscape spans the first row (58dvh).
+  Controls and readout share the next row, with more width for the chart
+  and editor. The page scrolls; panels do not.
+- At 720px and below: stack the landscape, controls, and readout in that
+  order. At 560px and below, use 16px panel insets and section spacing.
+- At 560px and below: status wraps below the wordmark and the landscape
+  legend hides. At wider sizes, the landscape caption and legend wrap onto
+  separate rows when they cannot share one.
+- On coarse pointers, buttons and the speed slider have 44px targets.
 
 ## Do and do not
 

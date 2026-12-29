@@ -210,7 +210,7 @@ export class Landscape {
 
     // Corner bound labels.
     ctx.fillStyle = 'rgba(226, 232, 255, 0.72)';
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = getComputedStyle(canvas).font;
     ctx.textAlign = 'left';
     ctx.fillText(formatBound(lower), ox + 8, oy + side - 8);
     ctx.textAlign = 'right';
@@ -282,17 +282,13 @@ export function drawConvergence(
 ): void {
   const { ctx, width, height } = fitCanvas(canvas);
   ctx.clearRect(0, 0, width, height);
-  const padL = 44;
-  const padR = 10;
-  const padT = 12;
-  const padB = 22;
-  const plotW = Math.max(10, width - padL - padR);
-  const plotH = Math.max(10, height - padT - padB);
-
-  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const type = getComputedStyle(canvas);
+  ctx.font = type.font;
+  const lineHeight = Math.ceil(parseFloat(type.fontSize)) + 4;
   if (history.length === 0) {
     ctx.fillStyle = 'rgba(203, 213, 255, 0.6)';
-    ctx.fillText('No run yet', padL, padT + 12);
+    ctx.textAlign = 'left';
+    ctx.fillText('No run yet', 12, lineHeight + 4);
     return;
   }
 
@@ -307,14 +303,21 @@ export function drawConvergence(
   maxLog = Math.ceil(maxLog);
   if (maxLog - minLog < 2) maxLog = minLog + 2;
   const xMax = Math.max(maxIterations, history[history.length - 1].iteration, 1);
+  const padL = Math.ceil(Math.max(ctx.measureText(`1e${minLog}`).width, ctx.measureText(`1e${maxLog}`).width)) + 10;
+  const padR = 10;
+  const padT = lineHeight + 6;
+  const padB = lineHeight * 2 + 6;
+  const plotW = Math.max(10, width - padL - padR);
+  const plotH = Math.max(10, height - padT - padB);
 
   const x = (iteration: number) => padL + (iteration / xMax) * plotW;
   const y = (logValue: number) =>
     padT + (1 - (logValue - minLog) / (maxLog - minLog)) * plotH;
 
-  // Gridlines per decade.
+  // Keep decade labels legible when the log range is wide or text is enlarged.
+  const decadeStep = Math.max(1, Math.ceil((maxLog - minLog) * lineHeight / plotH));
   ctx.textAlign = 'right';
-  for (let decade = minLog; decade <= maxLog; decade++) {
+  for (let decade = minLog; decade <= maxLog; decade += decadeStep) {
     const gy = y(decade);
     ctx.strokeStyle = 'rgba(148, 163, 255, 0.14)';
     ctx.beginPath();
@@ -325,9 +328,10 @@ export function drawConvergence(
     ctx.fillText(`1e${decade}`, padL - 5, gy + 3);
   }
   ctx.textAlign = 'center';
-  ctx.fillText('0', x(0), height - 8);
-  ctx.fillText(String(xMax), x(xMax), height - 8);
+  ctx.fillText('0', x(0), height - 8 - lineHeight);
   ctx.fillText('iteration', padL + plotW / 2, height - 8);
+  ctx.textAlign = 'right';
+  ctx.fillText(String(xMax), x(xMax), height - 8 - lineHeight);
 
   const series = (
     pick: (h: HistoryPoint) => number,
@@ -351,7 +355,7 @@ export function drawConvergence(
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#fbbf24';
-  ctx.fillText('best', padL + 4, padT + 4);
+  ctx.fillText('best', padL, lineHeight);
   ctx.fillStyle = 'rgba(45, 212, 191, 0.95)';
-  ctx.fillText('mean', padL + 38, padT + 4);
+  ctx.fillText('mean', padL + ctx.measureText('best').width + 12, lineHeight);
 }

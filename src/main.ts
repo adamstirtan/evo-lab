@@ -40,12 +40,27 @@ app.innerHTML = `
     <circle cx="34" cy="13" r="3" fill="#2dd4bf"/>
   </svg>
   <h1>Evo <span>Lab</span></h1>
-  <div class="tagline">Evolutionary algorithms, live on the landscape</div>
-  <div class="spacer"></div>
   <div id="status" role="status"></div>
 </header>
 <main>
-  <aside class="left">
+  <div class="stage">
+    <canvas id="landscape" role="img" aria-label="Fitness landscape" aria-describedby="slice-note"></canvas>
+    <div class="chips">
+      <div class="chip">Iteration <b id="chip-iteration">0</b></div>
+      <div class="chip">Best <b id="chip-best">-</b></div>
+      <div class="chip">Diversity <span class="teal" id="chip-diversity">-</span></div>
+    </div>
+    <div class="stage-caption">
+      <div class="slice-note" id="slice-note"></div>
+      <div class="legend">
+        <span><span class="dot" style="background:#f0fdfa"></span>population</span>
+        <span><span class="dot" style="background:#fbbf24"></span>best</span>
+        <span>+ optimum</span>
+      </div>
+    </div>
+  </div>
+
+  <aside class="left" aria-label="Experiment controls">
     <section>
       <h2>Transport</h2>
       <div class="transport">
@@ -54,9 +69,12 @@ app.innerHTML = `
         <button id="btn-step">Step</button>
         <button id="btn-reset">Reset</button>
       </div>
-      <div class="field wide" style="margin-top:12px">
-        <label for="speed">Speed <span class="hint" id="speed-label"></span></label>
-        <input id="speed" type="range" min="0" max="100" value="55" />
+      <div class="speed-control">
+        <div class="speed-caption">
+          <label for="speed">Speed</label>
+          <span id="speed-label"></span>
+        </div>
+        <input id="speed" type="range" min="0" max="100" value="55" aria-describedby="speed-label" />
       </div>
     </section>
     <section>
@@ -86,7 +104,7 @@ app.innerHTML = `
         <p class="note">Diagonal covariance variant (sep-CMA-ES). Learns per-coordinate step sizes, no rotations.</p>
       </div>
       <div id="params-custom" class="hidden">
-        <p class="note">Write or generate code in the AI Author panel, review it, then load it into the sandbox. Nothing runs until you load it.</p>
+        <p class="note">Review and load your code in <a id="open-ai-author" href="#ai-author-summary">AI Author</a>.</p>
       </div>
     </section>
     <section>
@@ -121,25 +139,10 @@ app.innerHTML = `
     </section>
   </aside>
 
-  <div class="stage">
-    <canvas id="landscape"></canvas>
-    <div class="chips">
-      <div class="chip">Iteration <b id="chip-iteration">0</b></div>
-      <div class="chip">Best <b id="chip-best">-</b></div>
-      <div class="chip">Diversity <span class="teal" id="chip-diversity">-</span></div>
-    </div>
-    <div class="slice-note" id="slice-note"></div>
-    <div class="legend">
-      <span><span class="dot" style="background:#f0fdfa"></span>population</span>
-      <span><span class="dot" style="background:#fbbf24"></span>best</span>
-      <span>+ optimum</span>
-    </div>
-  </div>
-
-  <aside class="right">
+  <aside class="right" aria-label="Results and authoring">
     <section>
       <h2>Convergence (log scale)</h2>
-      <canvas id="chart"></canvas>
+      <canvas id="chart" role="img" aria-label="Best and mean fitness by iteration, log scale"></canvas>
       <div class="stats">
         <div class="stat"><div class="k">Iteration</div><div class="v" id="stat-iteration">0</div></div>
         <div class="stat"><div class="k">Best fitness</div><div class="v amber" id="stat-best">-</div></div>
@@ -149,37 +152,41 @@ app.innerHTML = `
       </div>
     </section>
 
-    <section>
-      <h2>AI Author</h2>
-      <div class="field wide">
-        <label for="ai-description">Describe a variant</label>
-        <textarea id="ai-description" rows="3" placeholder="Example: PSO where inertia adapts to swarm diversity, with occasional opposition-based jumps for the worst particles"></textarea>
+    <details class="disclosure" id="ai-author">
+      <summary id="ai-author-summary">AI Author</summary>
+      <div class="disclosure-content">
+        <div class="field wide">
+          <label for="ai-description">Describe a variant</label>
+          <textarea id="ai-description" rows="3" placeholder="Example: PSO where inertia adapts to swarm diversity, with occasional opposition-based jumps for the worst particles"></textarea>
+        </div>
+        <div class="button-row">
+          <button id="btn-generate">Generate with Ollama</button>
+          <button id="btn-example">Load example</button>
+        </div>
+        <p class="note" id="ai-status" role="status">Generated code runs only after you review and load it.</p>
+        <div class="field wide code-field">
+          <label for="custom-code">Custom algorithm code <span class="hint">plain JavaScript, defines step(population, fitness, bounds, rng, iteration)</span></label>
+          <textarea id="custom-code" class="code" spellcheck="false" placeholder="// Write code here, or generate a draft above."></textarea>
+        </div>
+        <div class="button-row">
+          <button id="btn-load-custom" class="teal" disabled>Reviewed: load into sandbox</button>
+        </div>
+        <p class="note">Runs in a Web Worker with network access stubbed out, a 5 second timeout per generation, and host-side validation and clamping of every point.</p>
       </div>
-      <div class="button-row">
-        <button id="btn-generate" class="teal">Generate with Ollama</button>
-        <button id="btn-example">Load example</button>
-      </div>
-      <p class="note" id="ai-status">Generated code appears below for review. It never runs automatically.</p>
-      <div class="field wide" style="margin-top:10px">
-        <label for="custom-code">Custom algorithm code <span class="hint">plain JavaScript, defines step(population, fitness, bounds, rng, iteration)</span></label>
-        <textarea id="custom-code" class="code" spellcheck="false" placeholder="// Code will appear here. Review it, edit it, then load it into the sandbox."></textarea>
-      </div>
-      <div class="button-row">
-        <button id="btn-load-custom" class="teal" disabled>Reviewed: load into sandbox</button>
-      </div>
-      <p class="note">Runs in a Web Worker with network access stubbed out, a 5 second timeout per generation, and host-side validation and clamping of every point.</p>
-    </section>
+    </details>
 
-    <section>
-      <h2>Ollama Settings</h2>
-      <div class="field wide"><label for="ollama-url">Base URL</label><input id="ollama-url" type="text" spellcheck="false"></div>
-      <div class="field wide"><label for="ollama-model">Model</label><input id="ollama-model" type="text" spellcheck="false"></div>
-      <div class="button-row">
-        <button id="btn-ollama-save" class="small">Save settings</button>
-        <button id="btn-ollama-test" class="small">Test connection</button>
+    <details class="disclosure">
+      <summary>Ollama Settings</summary>
+      <div class="disclosure-content">
+        <div class="field wide"><label for="ollama-url">Base URL</label><input id="ollama-url" type="text" spellcheck="false"></div>
+        <div class="field wide"><label for="ollama-model">Model</label><input id="ollama-model" type="text" spellcheck="false"></div>
+        <div class="button-row">
+          <button id="btn-ollama-save" class="small">Save settings</button>
+          <button id="btn-ollama-test" class="small">Test connection</button>
+        </div>
+        <p class="note">Default base URL is <code class="inline">/ollama</code>, the same-origin proxy to the Rack Ollama, so no CORS setup is needed. Only change it if your Ollama lives elsewhere; a direct cross-origin URL needs <code class="inline">OLLAMA_ORIGINS</code> set on Ollama. Details in README.md.</p>
       </div>
-      <p class="note">Default base URL is <code class="inline">/ollama</code>, the same-origin proxy to the Rack Ollama, so no CORS setup is needed. Only change it if your Ollama lives elsewhere; a direct cross-origin URL needs <code class="inline">OLLAMA_ORIGINS</code> set on Ollama. Details in README.md.</p>
-    </section>
+    </details>
   </aside>
 </main>`;
 
@@ -265,6 +272,7 @@ function writeConfigToControls(cfg: ExperimentConfig): void {
   el<HTMLInputElement>('p-sigma').value = String(cfg.params.sigma);
   syncParamPanels();
   syncBenchmarkBlurb();
+  if (cfg.algorithm === 'custom') el<HTMLDetailsElement>('ai-author').open = true;
 }
 
 function syncParamPanels(): void {
@@ -470,6 +478,9 @@ for (const id of resetOnChange) {
   el(id).addEventListener('change', () => {
     syncParamPanels();
     syncBenchmarkBlurb();
+    if (id === 'algorithm' && el<HTMLSelectElement>(id).value === 'custom') {
+      el<HTMLDetailsElement>('ai-author').open = true;
+    }
     void resetRun();
   });
 }
@@ -482,6 +493,9 @@ el('iterations').addEventListener('change', () => {
 
 const codeEl = el<HTMLTextAreaElement>('custom-code');
 const loadCustomBtn = el<HTMLButtonElement>('btn-load-custom');
+el('open-ai-author').addEventListener('click', () => {
+  el<HTMLDetailsElement>('ai-author').open = true;
+});
 codeEl.addEventListener('input', () => {
   // Any edit invalidates the previously reviewed code.
   customLoaded = false;
