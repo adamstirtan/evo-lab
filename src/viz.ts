@@ -5,6 +5,8 @@ import type { Benchmark } from './benchmarks';
 import type { HistoryPoint } from './types';
 
 type Rgb = [number, number, number];
+type TrailPoint = [number, number, number];
+export type Trails = TrailPoint[][];
 
 // Low fitness glows amber, mid slopes run teal, high ground sinks to indigo.
 const COLOR_STOPS: Array<{ t: number; rgb: Rgb }> = [
@@ -128,7 +130,7 @@ export class Landscape {
   draw(
     canvas: HTMLCanvasElement,
     pop: number[][],
-    trails: Array<Array<[number, number]>>,
+    trails: Trails,
     best: number[] | null,
   ): void {
     if (this.dirty) this.compute();
@@ -275,6 +277,144 @@ function formatBound(v: number): string {
   return Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2);
 }
 
+export interface Orbit {
+  yaw: number;
+  pitch: number;
+}
+
+export const DEFAULT_ORBIT: Readonly<Orbit> = { yaw: -0.62, pitch: 0.45 };
+
+export function rotateOrbit(orbit: Orbit, yaw: number, pitch: number): Orbit {
+  const limit = Math.PI / 2 - 0.05;
+  return {
+    yaw: (orbit.yaw + yaw) % (Math.PI * 2),
+    pitch: Math.max(-limit, Math.min(limit, orbit.pitch + pitch)),
+  };
+}
+
+export function createProjection(orbit: Orbit, scale: number, cx: number, cy: number) {
+  const sinYaw = Math.sin(orbit.yaw), cosYaw = Math.cos(orbit.yaw);
+  const sinPitch = Math.sin(orbit.pitch), cosPitch = Math.cos(orbit.pitch);
+  return (x: number, y: number, z: number) => {
+    const horizontal = x * cosYaw - z * sinYaw;
+    const forward = x * sinYaw + z * cosYaw;
+    return {
+      x: cx + horizontal * scale,
+      y: cy - (y * cosPitch - forward * sinPitch) * scale,
+      depth: y * sinPitch + forward * cosPitch,
+    };
+  };
+}
+
+const BOX_CORNERS = Array.from({ length: 8 }, (_, i) => [
+  i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1,
+] as const);
+
+export function drawSearchSpace(
+  canvas: HTMLCanvasElement,
+  bench: Benchmark,
+  orbit: Orbit,
+  pop: number[][],
+  fitness: number[],
+  trails: Trails,
+  best: number[] | null,
+  padding: { top: number; bottom: number },
+): void {
+  const { ctx, width, height } = fitCanvas(canvas);
+  ctx.fillStyle = '#070a1c';
+  ctx.fillRect(0, 0, width, height);
+
+  const available = height - padding.top - padding.bottom;
+  if (available <= 0 || width <= 0) return;
+  const scale = Math.min(width, available) * 0.25;
+  const project = createProjection(orbit, scale, width / 2, padding.top + available / 2);
+  const { lower, upper } = bench;
+  const normalize = (n: number) => 2 * (n - lower) / (upper - lower) - 1;
+  const projectPoint = (point: number[]) =>
+    project(normalize(point[0]), normalize(point[1]), normalize(point[2]));
+
+  const corners = BOX_CORNERS.map((corner) => project(...corner));
+  const edge = (a: number, b: number) => {
+    ctx.moveTo(corners[a].x, corners[a].y);
+    ctx.lineTo(corners[b].x, corners[b].y);
+  };
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(148, 163, 255, 0.32)';
+  ctx.beginPath();
+  for (let i = 1; i < corners.length; i++) {
+    for (const bit of [1, 2, 4]) {
+      if (!(i & bit)) edge(i, i | bit);
+    }
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(203, 213, 255, 0.75)';
+  ctx.beginPath();
+  for (const bit of [1, 2, 4]) edge(0, bit);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
+  ctx.beginPath();
+  for (const trail of trails) {
+    if (trail.length < 2) continue;
+    trail.forEach((point, i) => {
+      const { x, y } = projectPoint(point);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+  }
+  ctx.stroke();
+
+  const logFitness = fitness.map((value) => Math.log10(Math.max(value, 1e-16)));
+  const low = Math.min(...logFitness), high = Math.max(...logFitness);
+  const points = pop.map((point, i) => ({
+    ...projectPoint(point),
+    t: high > low ? (logFitness[i] - low) / (high - low) : 0.5,
+  })).sort((a, b) => a.depth - b.depth);
+  for (const { x, y, depth, t } of points) {
+    ctx.beginPath();
+    ctx.arc(x, y, 3.2 + 0.55 * depth, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${45 + 125 * t}, ${212 - 34 * t}, ${191 + 45 * t})`;
+    ctx.fill();
+    ctx.strokeStyle = '#070a1c';
+    ctx.stroke();
+  }
+
+  const optimum = projectPoint(bench.optimum(3));
+  ctx.strokeStyle = '#eef1ff';
+  ctx.beginPath();
+  ctx.moveTo(optimum.x - 5, optimum.y);
+  ctx.lineTo(optimum.x + 5, optimum.y);
+  ctx.moveTo(optimum.x, optimum.y - 5);
+  ctx.lineTo(optimum.x, optimum.y + 5);
+  ctx.stroke();
+
+  if (best) {
+    const { x, y } = projectPoint(best);
+    ctx.beginPath();
+    ctx.moveTo(x, y - 7);
+    ctx.lineTo(x + 6, y);
+    ctx.lineTo(x, y + 7);
+    ctx.lineTo(x - 6, y);
+    ctx.closePath();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fill();
+    ctx.strokeStyle = '#070a1c';
+    ctx.stroke();
+  }
+
+  ctx.font = getComputedStyle(canvas).font;
+  ctx.fillStyle = '#eef1ff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  [1, 2, 4].forEach((bit, i) => {
+    const { x, y } = project(...BOX_CORNERS[bit]);
+    const dx = x - corners[0].x, dy = y - corners[0].y;
+    const length = Math.hypot(dx, dy) || 1;
+    ctx.fillText(`x${i + 1}`, x + 12 * dx / length, y + 12 * dy / length);
+  });
+  ctx.textBaseline = 'alphabetic';
+}
+
 export function drawConvergence(
   canvas: HTMLCanvasElement,
   history: HistoryPoint[],
@@ -317,6 +457,7 @@ export function drawConvergence(
   // Keep decade labels legible when the log range is wide or text is enlarged.
   const decadeStep = Math.max(1, Math.ceil((maxLog - minLog) * lineHeight / plotH));
   ctx.textAlign = 'right';
+  ctx.lineWidth = 1;
   for (let decade = minLog; decade <= maxLog; decade += decadeStep) {
     const gy = y(decade);
     ctx.strokeStyle = 'rgba(148, 163, 255, 0.14)';
@@ -337,6 +478,7 @@ export function drawConvergence(
     pick: (h: HistoryPoint) => number,
     color: string,
     lineWidth: number,
+    dash: number[],
   ) => {
     ctx.beginPath();
     history.forEach((h, i) => {
@@ -348,14 +490,27 @@ export function drawConvergence(
     ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth;
     ctx.lineJoin = 'round';
+    ctx.setLineDash(dash);
     ctx.stroke();
   };
-  series((h) => h.mean, 'rgba(45, 212, 191, 0.85)', 1.4);
-  series((h) => h.best, '#fbbf24', 2);
+  const bestColor = '#fbbf24';
+  const meanColor = '#2dd4bf';
+  const meanDash = [4, 3];
+  series((h) => h.mean, meanColor, 1.4, meanDash);
+  series((h) => h.best, bestColor, 2, []);
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#fbbf24';
-  ctx.fillText('best', padL, lineHeight);
-  ctx.fillStyle = 'rgba(45, 212, 191, 0.95)';
-  ctx.fillText('mean', padL + ctx.measureText('best').width + 12, lineHeight);
+  const key = (label: string, left: number, color: string, dash: number[]) => {
+    ctx.strokeStyle = color;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(left, lineHeight - 4);
+    ctx.lineTo(left + 14, lineHeight - 4);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillText(label, left + 20, lineHeight);
+  };
+  key('best', padL, bestColor, []);
+  key('mean', padL + ctx.measureText('best').width + 32, meanColor, meanDash);
+  ctx.setLineDash([]);
 }

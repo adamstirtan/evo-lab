@@ -78,9 +78,14 @@ ones for each function and are shown in the benchmark picker.
   fitness, teal is mid slope, deep indigo is high ground. A cross marks the
   known optimum in the x1/x2 plane and an amber diamond marks the best point
   found so far.
-- For dimensions above 2, the view is the x1/x2 slice with dimensions 3 and
-  up fixed at the best-so-far point. The slice re-renders as the best point
-  moves, and the note on the canvas states this.
+- Set **Dimensions** to **3** to see the live population and trails in the
+  x1/x2/x3 search volume. Drag with mouse or touch, or focus the canvas and
+  use the arrow keys to rotate it. **Reset angle** restores the initial
+  view. Point color shows relative log fitness in the current population:
+  teal is lower and lavender is higher.
+- Turn **3D view** off to inspect the x1/x2 fitness slice without restarting
+  the experiment. For 4D and up, only the slice is shown. Slices fix the
+  remaining coordinates at the best-so-far point.
 - Population points with fading trails, a convergence chart (best and mean
   fitness, log scale), and live stats: iteration, best fitness, mean
   fitness, population diversity (mean distance to centroid, normalized by
@@ -235,9 +240,8 @@ Optimizer notes:
 
 - sep-CMA-ES is diagonal only, by design and labelled. Full CMA-ES with
   eigendecomposition is future work.
-- The landscape is a 2D slice. Above 2 dimensions it fixes the remaining
-  coordinates at the best-so-far point, which is informative but not the
-  whole space.
+- The 3D view shows sampled points and trails, not a continuous fitness
+  surface. Experiments above 3D use the x1/x2 slice.
 - Custom algorithms run one generation per worker round trip, so very high
   speed settings are effectively capped by message latency for custom code.
   Built-ins batch up to 240 generations per frame.

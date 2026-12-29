@@ -12,6 +12,7 @@ import {
 } from '../src/ollama';
 import { mulberry32 } from '../src/rng';
 import { DEFAULT_CONFIG, type AlgorithmId, type ExperimentConfig } from '../src/types';
+import { createProjection, DEFAULT_ORBIT, rotateOrbit } from '../src/viz';
 
 function config(
   algorithm: AlgorithmId,
@@ -37,6 +38,26 @@ function run(algorithm: AlgorithmId, benchmark: string, iterations: number) {
   for (let i = 0; i < iterations; i++) opt.step();
   return { initial, final: opt.bestFitness, opt };
 }
+
+describe('3D search-space projection', () => {
+  it('reveals points separated only on x3 when the camera orbits', () => {
+    const front = { yaw: 0, pitch: 0 };
+    const straight = createProjection(front, 40, 100, 80);
+    expect(straight(0, 0, 1).x).toBe(straight(0, 0, -1).x);
+    expect(straight(0, 0, 1).depth).toBeGreaterThan(straight(0, 0, -1).depth);
+
+    const side = createProjection(rotateOrbit(front, Math.PI / 2, 0), 40, 100, 80);
+    expect(side(0, 0, 1).x).toBeCloseTo(60);
+    expect(side(0, 0, -1).x).toBeCloseTo(140);
+  });
+
+  it('keeps upward coordinates above downward coordinates after a large orbit drag', () => {
+    for (const delta of [-100, 100]) {
+      const projection = createProjection(rotateOrbit(DEFAULT_ORBIT, 20, delta), 40, 100, 80);
+      expect(projection(0, 1, 0).y).toBeLessThan(projection(0, -1, 0).y);
+    }
+  });
+});
 
 describe('benchmarks', () => {
   it('are all zero at their known optimum', () => {

@@ -19,7 +19,9 @@ import {
   saveExperiment,
 } from './storage';
 import { DEFAULT_CONFIG, type AlgorithmId, type ExperimentConfig } from './types';
-import { drawConvergence, Landscape } from './viz';
+import {
+  DEFAULT_ORBIT, drawConvergence, drawSearchSpace, Landscape, rotateOrbit, type Trails,
+} from './viz';
 
 const ALGORITHM_LABELS: Record<AlgorithmId, string> = {
   pso: 'Particle Swarm (PSO)',
@@ -45,14 +47,18 @@ app.innerHTML = `
 <main>
   <div class="stage">
     <canvas id="landscape" role="img" aria-label="Fitness landscape" aria-describedby="slice-note"></canvas>
-    <div class="chips">
+    <div class="chips" id="stage-chips">
       <div class="chip">Iteration <b id="chip-iteration">0</b></div>
       <div class="chip">Best <b id="chip-best">-</b></div>
       <div class="chip">Diversity <span class="teal" id="chip-diversity">-</span></div>
     </div>
-    <div class="stage-caption">
+    <div class="stage-caption" id="stage-caption">
+      <div class="view-controls hidden" id="view-controls">
+        <button id="btn-3d" class="small" aria-pressed="false">3D view</button>
+        <button id="btn-reset-view" class="small" aria-label="Reset 3D view angle">Reset angle</button>
+      </div>
       <div class="slice-note" id="slice-note"></div>
-      <div class="legend">
+      <div class="legend" id="slice-legend">
         <span><span class="dot" style="background:#f0fdfa"></span>population</span>
         <span><span class="dot" style="background:#fbbf24"></span>best</span>
         <span>+ optimum</span>
@@ -116,7 +122,7 @@ app.innerHTML = `
       </div>
       <p class="blurb" id="benchmark-blurb"></p>
       <div class="field"><label for="population">Population</label><input id="population" type="number" min="4" max="500" step="1"></div>
-      <div class="field"><label for="dimensions">Dimensions<span class="hint">view shows x1, x2</span></label><input id="dimensions" type="number" min="2" max="30" step="1"></div>
+      <div class="field"><label for="dimensions">Dimensions<span class="hint">3 enables 3D view</span></label><input id="dimensions" type="number" min="2" max="30" step="1"></div>
       <div class="field"><label for="iterations">Max iterations</label><input id="iterations" type="number" min="1" max="100000" step="10"></div>
       <div class="field"><label for="seed">Seed</label><input id="seed" type="number" step="1"></div>
       <div class="button-row">
@@ -197,16 +203,19 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 const statusEl = el('status');
-function setStatus(message: string, isError = false): void {
+function setStatus(message: string, tone: 'neutral' | 'live' | 'error' = 'neutral'): void {
   statusEl.textContent = message;
-  statusEl.classList.toggle('error', isError);
+  statusEl.dataset.tone = tone;
 }
 
 let config: ExperimentConfig = structuredClone(DEFAULT_CONFIG);
 let ollama: OllamaSettings = loadOllamaSettings();
 let optimizer: Optimizer | CustomOptimizer | null = null;
 let landscape: Landscape | null = null;
-let trails: Array<Array<[number, number]>> = [];
+let trails: Trails = [];
+let show3D = true;
+let orbit = DEFAULT_ORBIT;
+let drag: { id: number; x: number; y: number } | null = null;
 let running = false;
 let customLoaded = false;
 let customBusy = false;
@@ -215,6 +224,9 @@ let lastFrame = performance.now();
 
 const landscapeCanvas = el<HTMLCanvasElement>('landscape');
 const chartCanvas = el<HTMLCanvasElement>('chart');
+const stageChips = el('stage-chips');
+const stageCaption = el('stage-caption');
+const sliceNote = el('slice-note');
 
 function fmt(value: number): string {
   if (!Number.isFinite(value)) return '-';
@@ -294,7 +306,7 @@ function pushTrails(): void {
     trails = optimizer.pop.map(() => []);
   }
   optimizer.pop.forEach((point, i) => {
-    trails[i].push([point[0], point[1] ?? 0]);
+    trails[i].push([point[0], point[1], point[2] ?? 0]);
     if (trails[i].length > 42) trails[i].shift();
   });
 }
@@ -302,7 +314,12 @@ function pushTrails(): void {
 async function resetRun(): Promise<void> {
   running = false;
   accumulator = 0;
-  config = readConfigFromControls();
+  const nextConfig = readConfigFromControls();
+  if (config.dimensions !== nextConfig.dimensions) {
+    show3D = true;
+    orbit = DEFAULT_ORBIT;
+  }
+  config = nextConfig;
   const bench = getBenchmark(config.benchmark);
   if (optimizer instanceof CustomOptimizer) optimizer.dispose();
   trails = [];
@@ -328,7 +345,7 @@ async function resetRun(): Promise<void> {
       await custom.init();
       setStatus('Custom algorithm loaded in sandbox. Press Run.');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : String(err), true);
+      setStatus(err instanceof Error ? err.message : String(err), 'error');
       optimizer = null;
     }
     render();
@@ -344,14 +361,46 @@ async function resetRun(): Promise<void> {
   render();
 }
 
+function in3D(): boolean {
+  return config.dimensions === 3 && show3D;
+}
+
+function renderLandscape(): void {
+  if (in3D()) {
+    drawSearchSpace(
+      landscapeCanvas, getBenchmark(config.benchmark), orbit, optimizer?.pop ?? [],
+      optimizer?.fitness ?? [], trails, optimizer?.best ?? null,
+      {
+        top: stageChips.offsetTop + stageChips.offsetHeight,
+        bottom: landscapeCanvas.clientHeight - stageCaption.offsetTop,
+      },
+    );
+  } else if (landscape) {
+    if (optimizer) landscape.setFixed(optimizer.best);
+    landscape.draw(landscapeCanvas, optimizer?.pop ?? [], trails, optimizer?.best ?? null);
+  }
+}
+
 function render(): void {
   const bench = getBenchmark(config.benchmark);
-  if (landscape && optimizer) {
-    landscape.setFixed([...optimizer.best]);
-    landscape.draw(landscapeCanvas, optimizer.pop, trails, optimizer.best);
-  } else if (landscape) {
-    landscape.draw(landscapeCanvas, [], [], null);
+  const rotating = in3D();
+  el('view-controls').classList.toggle('hidden', config.dimensions !== 3);
+  el('btn-3d').setAttribute('aria-pressed', String(rotating));
+  el('btn-reset-view').classList.toggle('hidden', !rotating);
+  el('slice-legend').classList.toggle('hidden', rotating);
+  landscapeCanvas.classList.toggle('rotatable', rotating);
+  if (rotating) landscapeCanvas.tabIndex = 0;
+  else landscapeCanvas.removeAttribute('tabindex');
+  landscapeCanvas.setAttribute('aria-label', rotating ? '3D search space' : 'Fitness landscape');
+  if (!rotating && drag) {
+    if (landscapeCanvas.hasPointerCapture(drag.id)) landscapeCanvas.releasePointerCapture(drag.id);
+    drag = null;
   }
+  sliceNote.textContent = rotating
+    ? `${bench.name} x1/x2/x3. Drag or use arrow keys to rotate. Teal: lower fitness. Lavender: higher. Amber: best. + optimum.`
+    : config.dimensions > 2
+      ? `${bench.name} slice: x1/x2 plane, dims 3 to ${config.dimensions} fixed at best-so-far`
+      : `${bench.name} landscape, log fitness. Amber is low.`;
   drawConvergence(chartCanvas, optimizer?.history ?? [], config.maxIterations);
 
   const iteration = optimizer?.iteration ?? 0;
@@ -367,10 +416,7 @@ function render(): void {
   el('stat-point').textContent = optimizer
     ? optimizer.best.map((v) => fmt(v)).join(', ')
     : '-';
-  el('slice-note').textContent =
-    config.dimensions > 2
-      ? `${bench.name} slice: x1/x2 plane, dims 3 to ${config.dimensions} fixed at best-so-far`
-      : `${bench.name} landscape, log fitness. Amber is low.`;
+  renderLandscape();
   el('speed-label').textContent = `${speedPerSecond()} generations/sec`;
   el<HTMLButtonElement>('btn-run').disabled = running || !optimizer;
   el<HTMLButtonElement>('btn-pause').disabled = !running;
@@ -399,7 +445,7 @@ async function stepOnce(): Promise<boolean> {
     }
   } catch (err) {
     running = false;
-    setStatus(err instanceof Error ? err.message : String(err), true);
+    setStatus(err instanceof Error ? err.message : String(err), 'error');
     render();
     return false;
   }
@@ -439,6 +485,41 @@ function frame(now: number): void {
 
 // ------------------------------------------------------------- wiring
 
+el('btn-3d').addEventListener('click', () => {
+  show3D = !show3D;
+  render();
+});
+el('btn-reset-view').addEventListener('click', () => {
+  orbit = DEFAULT_ORBIT;
+  renderLandscape();
+});
+landscapeCanvas.addEventListener('pointerdown', (event) => {
+  if (!in3D() || drag || !event.isPrimary || event.button !== 0) return;
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  landscapeCanvas.setPointerCapture(event.pointerId);
+});
+landscapeCanvas.addEventListener('pointermove', (event) => {
+  if (!drag || event.pointerId !== drag.id) return;
+  orbit = rotateOrbit(orbit, (event.clientX - drag.x) * 0.012, (event.clientY - drag.y) * 0.012);
+  drag = { id: drag.id, x: event.clientX, y: event.clientY };
+  renderLandscape();
+});
+landscapeCanvas.addEventListener('lostpointercapture', (event) => {
+  if (drag?.id === event.pointerId) drag = null;
+});
+landscapeCanvas.addEventListener('keydown', (event) => {
+  if (!in3D()) return;
+  switch (event.key) {
+    case 'ArrowLeft': orbit = rotateOrbit(orbit, -0.12, 0); break;
+    case 'ArrowRight': orbit = rotateOrbit(orbit, 0.12, 0); break;
+    case 'ArrowUp': orbit = rotateOrbit(orbit, 0, -0.12); break;
+    case 'ArrowDown': orbit = rotateOrbit(orbit, 0, 0.12); break;
+    default: return;
+  }
+  event.preventDefault();
+  renderLandscape();
+});
+
 el('btn-run').addEventListener('click', () => {
   if (!optimizer) return;
   if (optimizer.iteration >= config.maxIterations) {
@@ -449,7 +530,7 @@ el('btn-run').addEventListener('click', () => {
     return;
   }
   running = true;
-  setStatus('Running.');
+  setStatus('Running.', 'live');
   render();
 });
 el('btn-pause').addEventListener('click', () => {
@@ -577,10 +658,10 @@ el('btn-ollama-test').addEventListener('click', async () => {
     setStatus(
       `Ollama reachable. ${models.length} model(s) installed.` +
         (has ? ` ${ollama.model} is available.` : ` Warning: ${ollama.model} is not in the list.`),
-      !has,
+      has ? 'neutral' : 'error',
     );
   } catch (err) {
-    setStatus(err instanceof Error ? err.message : String(err), true);
+    setStatus(err instanceof Error ? err.message : String(err), 'error');
   }
 });
 
@@ -686,7 +767,7 @@ el<HTMLInputElement>('import-file').addEventListener('change', async (event) => 
     await resetRun();
     setStatus(`Imported "${exp.name}".`);
   } catch (err) {
-    setStatus(err instanceof Error ? err.message : String(err), true);
+    setStatus(err instanceof Error ? err.message : String(err), 'error');
   }
 });
 

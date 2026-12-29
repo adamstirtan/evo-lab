@@ -13,6 +13,8 @@
   --overlay: rgba(9, 13, 36, 0.92);
   --border: rgba(129, 140, 248, 0.2);
   --border-strong: rgba(129, 140, 248, 0.42);
+  --control-edge: #6570aa;
+  --control-edge-hover: #818cc4;
   --text: #eef1ff;
   --muted: #aab4e4;
   --faint: #8b96c9;
@@ -68,7 +70,7 @@ body { font-size: var(--text-base); }
 
 button, input, select, textarea { font: inherit; color: inherit; }
 
-::selection { background: rgba(251, 191, 36, 0.35); }
+::selection { background: #394478; color: var(--text); }
 
 :focus-visible {
   outline: 2px solid var(--focus);
@@ -107,7 +109,8 @@ header h1 span { color: var(--amber); }
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-#status.error { color: var(--danger); }
+#status[data-tone="live"] { color: var(--teal); }
+#status[data-tone="error"] { color: var(--danger); }
 
 /* ---------------------------------------------------------------- layout */
 
@@ -170,7 +173,7 @@ input[type="number"], input[type="text"], select, textarea {
   width: 100%;
   min-height: 36px;
   background: var(--inset);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-base);
@@ -178,10 +181,10 @@ input[type="number"], input[type="text"], select, textarea {
 }
 input[type="number"] { text-align: right; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-input:hover, select:hover, textarea:hover { border-color: var(--border-strong); }
+input:hover, select:hover, textarea:hover { border-color: var(--control-edge-hover); }
 input:focus, select:focus, textarea:focus {
   border-color: var(--teal);
-  outline: 2px solid rgba(45, 212, 191, 0.35);
+  outline: 2px solid var(--focus);
   outline-offset: 0;
 }
 select { cursor: pointer; }
@@ -198,7 +201,7 @@ input[type="range"] {
   width: 100%;
   height: 32px;
   margin: 0;
-  accent-color: var(--amber);
+  accent-color: var(--teal);
   cursor: pointer;
 }
 
@@ -211,7 +214,7 @@ input[type="range"] {
 button {
   min-height: 38px;
   background: var(--surface-raised);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-base);
@@ -219,7 +222,7 @@ button {
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
-button:hover:not(:disabled) { border-color: var(--border-strong); background: #171f47; }
+button:hover:not(:disabled) { border-color: var(--control-edge-hover); background: #171f47; }
 button:active:not(:disabled) { background: var(--inset); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 button.primary {
@@ -258,6 +261,9 @@ button.small { min-height: 34px; padding: var(--space-1) var(--space-3); font-si
 .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; background: var(--bg); }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage canvas, #chart { font: var(--text-xs)/1 var(--font-mono); }
+.stage canvas.rotatable { cursor: grab; touch-action: none; }
+.stage canvas.rotatable:active { cursor: grabbing; }
+.stage canvas.rotatable:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 /* Solid readouts over the landscape. No glass, no blur: legibility first. */
 .chips {
@@ -278,7 +284,8 @@ button.small { min-height: 34px; padding: var(--space-1) var(--space-3); font-si
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.chip b { color: var(--amber); font-weight: 700; }
+.chip b { color: var(--text); font-weight: 700; }
+#chip-best { color: var(--amber); }
 .chip .teal { color: var(--teal); font-weight: 600; }
 .stage-caption {
   position: absolute;
@@ -300,6 +307,9 @@ button.small { min-height: 34px; padding: var(--space-1) var(--space-3); font-si
   border-radius: var(--radius-control);
   padding: var(--space-1) var(--space-3);
 }
+.view-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); flex-basis: 100%; }
+.view-controls button { pointer-events: auto; }
+.view-controls button[aria-pressed="true"] { color: var(--teal); border-color: var(--teal); }
 .legend {
   margin-inline-start: auto;
   display: flex;

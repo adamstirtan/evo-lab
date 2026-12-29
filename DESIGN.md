@@ -22,16 +22,18 @@ at all.
 | `--surface-raised` | `#121839` | Quiet buttons |
 | `--inset` | `#090d24` | Inputs, code, chart well |
 | `--overlay` | `rgba(9,13,36,0.92)` | Readouts floating over the landscape |
-| `--border` / `--border-strong` | indigo at 20% / 42% | Rules and control edges |
+| `--border` / `--border-strong` | indigo at 20% / 42% | Rules and scrollbars |
+| `--control-edge` / `--control-edge-hover` | `#6570aa` / `#818cc4` | Interactive outlines |
 | `--text` / `--muted` / `--faint` | `#eef1ff` / `#aab4e4` / `#8b96c9` | Primary, secondary, labels |
 | `--amber` | `#fbbf24` | Best fitness and the one primary action (Run) |
 | `--teal` | `#2dd4bf` | Live state, diversity, code, secondary commit |
 | `--danger` | `#fb8fa5` | Errors only |
 
 Color carries meaning, never decoration: amber is "best / go", teal is
-"live / secondary", rose is "something failed". No gradients, no glass blur,
-no beige. Overlays on the canvas are near-solid so text stays legible over
-bright landscape regions.
+"live / secondary", rose is "something failed". Convergence also uses
+line patterns: best is solid and mean is dashed. No gradients, no glass
+blur, no beige. Overlays on the canvas are near-solid so text stays
+legible over bright landscape regions.
 
 ## Type
 
