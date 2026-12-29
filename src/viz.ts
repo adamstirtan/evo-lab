@@ -1,0 +1,357 @@
+// Canvas rendering: benchmark landscape (heatmap plus contours), population
+// with trails, best marker, and the convergence chart. DPR aware.
+
+import type { Benchmark } from './benchmarks';
+import type { HistoryPoint } from './types';
+
+type Rgb = [number, number, number];
+
+// Low fitness glows amber, mid slopes run teal, high ground sinks to indigo.
+const COLOR_STOPS: Array<{ t: number; rgb: Rgb }> = [
+  { t: 0, rgb: [251, 191, 36] },
+  { t: 0.18, rgb: [45, 212, 191] },
+  { t: 0.45, rgb: [56, 89, 199] },
+  { t: 0.75, rgb: [30, 27, 75] },
+  { t: 1, rgb: [10, 13, 36] },
+];
+
+function colorAt(t: number): Rgb {
+  const clamped = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < COLOR_STOPS.length; i++) {
+    if (clamped <= COLOR_STOPS[i].t) {
+      const a = COLOR_STOPS[i - 1];
+      const b = COLOR_STOPS[i];
+      const f = (clamped - a.t) / (b.t - a.t || 1);
+      return [
+        Math.round(a.rgb[0] + f * (b.rgb[0] - a.rgb[0])),
+        Math.round(a.rgb[1] + f * (b.rgb[1] - a.rgb[1])),
+        Math.round(a.rgb[2] + f * (b.rgb[2] - a.rgb[2])),
+      ];
+    }
+  }
+  return COLOR_STOPS[COLOR_STOPS.length - 1].rgb;
+}
+
+export function fitCanvas(canvas: HTMLCanvasElement): {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+} {
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const targetW = Math.max(1, Math.round(width * dpr));
+  const targetH = Math.max(1, Math.round(height * dpr));
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, width, height };
+}
+
+const GRID = 190;
+
+export class Landscape {
+  private bench: Benchmark;
+  private dimensions: number;
+  private fixed: number[]; // values for dims 3+ (best-so-far, or 0 at start)
+  private grid = new Float64Array(GRID * GRID);
+  private minLog = 0;
+  private maxLog = 1;
+  private heatmap: HTMLCanvasElement | null = null;
+  private dirty = true;
+
+  constructor(bench: Benchmark, dimensions: number, fixed: number[]) {
+    this.bench = bench;
+    this.dimensions = dimensions;
+    this.fixed = fixed;
+  }
+
+  setFixed(fixed: number[]): void {
+    // Only recompute when the slice actually moved.
+    let moved = fixed.length !== this.fixed.length;
+    if (!moved) {
+      const range = this.bench.upper - this.bench.lower;
+      for (let i = 2; i < fixed.length; i++) {
+        if (Math.abs(fixed[i] - this.fixed[i]) > range * 0.01) moved = true;
+      }
+    }
+    if (moved) {
+      this.fixed = [...fixed];
+      this.dirty = true;
+    }
+  }
+
+  private compute(): void {
+    const { lower, upper } = this.bench;
+    const point = new Array(this.dimensions).fill(0);
+    for (let i = 2; i < this.dimensions; i++) point[i] = this.fixed[i] ?? 0;
+    let min = Infinity;
+    let max = -Infinity;
+    for (let iy = 0; iy < GRID; iy++) {
+      const y = upper - (iy / (GRID - 1)) * (upper - lower);
+      point[1] = this.dimensions > 1 ? y : 0;
+      for (let ix = 0; ix < GRID; ix++) {
+        const x = lower + (ix / (GRID - 1)) * (upper - lower);
+        point[0] = x;
+        const value = Math.log10(Math.max(this.bench.fn(point), 1e-16));
+        this.grid[iy * GRID + ix] = value;
+        if (value < min) min = value;
+        if (value > max) max = value;
+      }
+    }
+    this.minLog = min;
+    this.maxLog = max === min ? min + 1 : max;
+
+    const off = document.createElement('canvas');
+    off.width = GRID;
+    off.height = GRID;
+    const ctx = off.getContext('2d');
+    if (!ctx) return;
+    const image = ctx.createImageData(GRID, GRID);
+    for (let i = 0; i < GRID * GRID; i++) {
+      const t = (this.grid[i] - min) / (this.maxLog - min);
+      const [r, g, b] = colorAt(Math.pow(t, 0.72));
+      image.data[i * 4] = r;
+      image.data[i * 4 + 1] = g;
+      image.data[i * 4 + 2] = b;
+      image.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    this.heatmap = off;
+    this.dirty = false;
+  }
+
+  draw(
+    canvas: HTMLCanvasElement,
+    pop: number[][],
+    trails: Array<Array<[number, number]>>,
+    best: number[] | null,
+  ): void {
+    if (this.dirty) this.compute();
+    const { ctx, width, height } = fitCanvas(canvas);
+    ctx.fillStyle = '#070a1c';
+    ctx.fillRect(0, 0, width, height);
+
+    const side = Math.min(width, height);
+    const ox = (width - side) / 2;
+    const oy = (height - side) / 2;
+    const { lower, upper } = this.bench;
+    const toPx = (x: number, y: number): [number, number] => [
+      ox + ((x - lower) / (upper - lower)) * side,
+      oy + (1 - (y - lower) / (upper - lower)) * side,
+    ];
+
+    if (this.heatmap) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.heatmap, ox, oy, side, side);
+    }
+    this.drawContours(ctx, ox, oy, side);
+
+    // Trails.
+    ctx.lineWidth = 1;
+    for (const trail of trails) {
+      if (trail.length < 2) continue;
+      ctx.beginPath();
+      trail.forEach(([x, y], i) => {
+        const [px, py] = toPx(x, y);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
+      ctx.stroke();
+    }
+
+    // Population.
+    for (const point of pop) {
+      const [px, py] = toPx(point[0], point[1] ?? 0);
+      ctx.beginPath();
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(240, 253, 250, 0.95)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(13, 148, 136, 0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+
+    // Known optimum (first two dims).
+    const optimum = this.bench.optimum(Math.max(2, this.dimensions));
+    const [optX, optY] = toPx(optimum[0], optimum[1]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(optX - 6, optY);
+    ctx.lineTo(optX + 6, optY);
+    ctx.moveTo(optX, optY - 6);
+    ctx.lineTo(optX, optY + 6);
+    ctx.stroke();
+
+    // Best-so-far marker: amber diamond in a ring.
+    if (best && best.length >= 1) {
+      const [bx, by] = toPx(best[0], best[1] ?? 0);
+      ctx.beginPath();
+      ctx.arc(bx, by, 10, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 6);
+      ctx.lineTo(bx + 5, by);
+      ctx.lineTo(bx, by + 6);
+      ctx.lineTo(bx - 5, by);
+      ctx.closePath();
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+    }
+
+    // Corner bound labels.
+    ctx.fillStyle = 'rgba(226, 232, 255, 0.72)';
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(formatBound(lower), ox + 8, oy + side - 8);
+    ctx.textAlign = 'right';
+    ctx.fillText(formatBound(upper), ox + side - 8, oy + side - 8);
+    ctx.fillText(formatBound(upper), ox + side - 8, oy + 16);
+    ctx.textAlign = 'left';
+    ctx.fillText('x1', ox + side / 2, oy + side - 8);
+    ctx.fillText('x2', ox + 8, oy + 16);
+  }
+
+  private drawContours(
+    ctx: CanvasRenderingContext2D,
+    ox: number,
+    oy: number,
+    side: number,
+  ): void {
+    const levels = 11;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
+    ctx.lineWidth = 1;
+    const step = side / (GRID - 1);
+    for (let l = 1; l <= levels; l++) {
+      const level = this.minLog + (l / (levels + 1)) * (this.maxLog - this.minLog);
+      ctx.beginPath();
+      for (let iy = 0; iy < GRID - 1; iy++) {
+        for (let ix = 0; ix < GRID - 1; ix++) {
+          const a = this.grid[iy * GRID + ix];
+          const b = this.grid[iy * GRID + ix + 1];
+          const c = this.grid[(iy + 1) * GRID + ix + 1];
+          const d = this.grid[(iy + 1) * GRID + ix];
+          // Marching squares, linear interpolation on each edge.
+          const corners: Array<[number, number, number]> = [
+            [a, ix, iy],
+            [b, ix + 1, iy],
+            [c, ix + 1, iy + 1],
+            [d, ix, iy + 1],
+          ];
+          const crossings: Array<[number, number]> = [];
+          for (let e = 0; e < 4; e++) {
+            const [v1, x1, y1] = corners[e];
+            const [v2, x2, y2] = corners[(e + 1) % 4];
+            if ((v1 < level && v2 >= level) || (v1 >= level && v2 < level)) {
+              const f = (level - v1) / (v2 - v1 || 1);
+              crossings.push([x1 + f * (x2 - x1), y1 + f * (y2 - y1)]);
+            }
+          }
+          if (crossings.length >= 2) {
+            ctx.moveTo(ox + crossings[0][0] * step, oy + crossings[0][1] * step);
+            ctx.lineTo(ox + crossings[1][0] * step, oy + crossings[1][1] * step);
+            if (crossings.length === 4) {
+              ctx.moveTo(ox + crossings[2][0] * step, oy + crossings[2][1] * step);
+              ctx.lineTo(ox + crossings[3][0] * step, oy + crossings[3][1] * step);
+            }
+          }
+        }
+      }
+      ctx.stroke();
+    }
+  }
+}
+
+function formatBound(v: number): string {
+  return Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2);
+}
+
+export function drawConvergence(
+  canvas: HTMLCanvasElement,
+  history: HistoryPoint[],
+  maxIterations: number,
+): void {
+  const { ctx, width, height } = fitCanvas(canvas);
+  ctx.clearRect(0, 0, width, height);
+  const padL = 44;
+  const padR = 10;
+  const padT = 12;
+  const padB = 22;
+  const plotW = Math.max(10, width - padL - padR);
+  const plotH = Math.max(10, height - padT - padB);
+
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  if (history.length === 0) {
+    ctx.fillStyle = 'rgba(203, 213, 255, 0.6)';
+    ctx.fillText('No run yet', padL, padT + 12);
+    return;
+  }
+
+  const logOf = (v: number) => Math.log10(Math.max(v, 1e-16));
+  let maxLog = -Infinity;
+  let minLog = Infinity;
+  for (const h of history) {
+    maxLog = Math.max(maxLog, logOf(h.mean), logOf(h.best));
+    minLog = Math.min(minLog, logOf(h.best));
+  }
+  minLog = Math.floor(minLog);
+  maxLog = Math.ceil(maxLog);
+  if (maxLog - minLog < 2) maxLog = minLog + 2;
+  const xMax = Math.max(maxIterations, history[history.length - 1].iteration, 1);
+
+  const x = (iteration: number) => padL + (iteration / xMax) * plotW;
+  const y = (logValue: number) =>
+    padT + (1 - (logValue - minLog) / (maxLog - minLog)) * plotH;
+
+  // Gridlines per decade.
+  ctx.textAlign = 'right';
+  for (let decade = minLog; decade <= maxLog; decade++) {
+    const gy = y(decade);
+    ctx.strokeStyle = 'rgba(148, 163, 255, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(padL, gy);
+    ctx.lineTo(padL + plotW, gy);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(203, 213, 255, 0.65)';
+    ctx.fillText(`1e${decade}`, padL - 5, gy + 3);
+  }
+  ctx.textAlign = 'center';
+  ctx.fillText('0', x(0), height - 8);
+  ctx.fillText(String(xMax), x(xMax), height - 8);
+  ctx.fillText('iteration', padL + plotW / 2, height - 8);
+
+  const series = (
+    pick: (h: HistoryPoint) => number,
+    color: string,
+    lineWidth: number,
+  ) => {
+    ctx.beginPath();
+    history.forEach((h, i) => {
+      const px = x(h.iteration);
+      const py = y(logOf(pick(h)));
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  };
+  series((h) => h.mean, 'rgba(45, 212, 191, 0.85)', 1.4);
+  series((h) => h.best, '#fbbf24', 2);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('best', padL + 4, padT + 4);
+  ctx.fillStyle = 'rgba(45, 212, 191, 0.95)';
+  ctx.fillText('mean', padL + 38, padT + 4);
+}
